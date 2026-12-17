@@ -1,0 +1,6 @@
+{
+  "name": "Creative AI Studio",
+  "description": "Offline-capable 2D, 3D, and realistic video animation studio with Bengali, English, and Hindi support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
