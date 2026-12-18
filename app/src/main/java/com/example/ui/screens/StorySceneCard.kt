@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -23,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
 import com.example.domain.model.StoryboardScene
+import com.example.domain.model.StudioLanguage
+import com.example.localization.LocalizedStrings
 import com.example.ui.SceneImageUiState
 import com.example.ui.components.StudioClipboardHelper
 import java.io.File
@@ -51,6 +56,7 @@ fun StorySceneCard(
     totalScenes: Int,
     isHybridOnline: Boolean,
     imageGenUiState: SceneImageUiState,
+    uiLanguage: StudioLanguage = StudioLanguage.BENGALI,
     onUpdateScene: (StoryboardScene) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -60,6 +66,7 @@ fun StorySceneCard(
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalizedStrings.get(uiLanguage)
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -191,6 +198,26 @@ fun StorySceneCard(
                 label = { Text("Scene Image / Visual Prompt") },
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Text(strings.sceneBackdropLabel, style = MaterialTheme.typography.labelSmall)
+            val backdropChoices = listOf(
+                "village" to strings.backdropVillage,
+                "park" to strings.backdropPark,
+                "fantasy" to strings.backdropFantasy,
+                "night" to strings.backdropNight,
+                "city" to strings.backdropCity,
+                "room" to strings.backdropRoom,
+                "studio" to strings.backdropStudio
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(backdropChoices) { (key, label) ->
+                    FilterChip(
+                        selected = scene.backdropKey == key,
+                        onClick = { onUpdateScene(scene.copy(backdropKey = key)) },
+                        label = { Text(label) }
+                    )
+                }
+            }
 
             if (!scene.imageUri.isNullOrBlank() && File(scene.imageUri).exists()) {
                 Image(

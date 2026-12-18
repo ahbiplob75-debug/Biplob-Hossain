@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,11 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -38,12 +43,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +75,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.StoryCategory
 import com.example.domain.model.StudioLanguage
 import com.example.domain.model.StudioMode
 import com.example.domain.model.VideoProject
 import com.example.localization.LocalizedStrings
 import com.example.ui.components.HybridStatusBadge
 import com.example.ui.components.LanguageSelectorRow
+import com.example.ui.components.StudioClipboardHelper
 import com.example.ui.navigation.StudioRoute
 
 private data class StudioModuleCardData(
@@ -89,13 +101,20 @@ fun DashboardScreen(
     projects: List<VideoProject>,
     activeProject: VideoProject?,
     isWideScreen: Boolean,
+    isBuildingCartoon: Boolean = false,
     onLanguageChange: (StudioLanguage) -> Unit,
     onCreateProject: (String, StudioMode, AspectRatioOption) -> Unit,
+    onQuickMake2DCartoon: (String, StoryCategory, Boolean) -> Unit = { _, _, _ -> },
+    onShowToast: (String) -> Unit = {},
     onOpenProject: (VideoProject) -> Unit,
     onNavigate: (StudioRoute) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalizedStrings.get(uiLanguage)
     var showCreateDialog by remember { mutableStateOf(false) }
+    var quickStoryText by remember { mutableStateOf("") }
+    var quickCategory by remember { mutableStateOf(StoryCategory.MORAL_STORIES) }
+    var quickAutoVoice by remember { mutableStateOf(true) }
 
     val modules = remember(uiLanguage, strings) {
         listOf(
@@ -214,14 +233,46 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = { onNavigate(StudioRoute.SettingsAndPrivacy) },
-                    modifier = Modifier.testTag("settings_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = strings.privacyPolicyTitle
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onNavigate(StudioRoute.SettingsAndPrivacy) }
+                            .testTag("install_menu_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.InstallMobile,
+                                contentDescription = strings.installMenuTitle,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "APK / Install",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onNavigate(StudioRoute.SettingsAndPrivacy) },
+                        modifier = Modifier.testTag("settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = strings.privacyPolicyTitle
+                        )
+                    }
                 }
             }
         }
@@ -305,13 +356,143 @@ fun DashboardScreen(
                                         .testTag("resume_active_project_chip")
                                 ) {
                                     Text(
-                                        text = "Resume: ${activeProject.name.take(16)}",
+                                        text = "${strings.resumeLabel}: ${activeProject.name.take(14)}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Instant Story Copy-Paste / Quick Form -> 2D Cartoon Card
+        item {
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = strings.instantCartoonTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    val pasted = StudioClipboardHelper.pasteText(context)
+                                    if (!pasted.isNullOrBlank()) {
+                                        quickStoryText = pasted
+                                        onShowToast("গল্প পেস্ট হয়েছে!")
+                                    } else {
+                                        onShowToast("ক্লিপবোর্ড খালি আছে")
+                                    }
+                                },
+                                modifier = Modifier.testTag("quick_paste_story_button")
+                            ) {
+                                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.pasteLabel)
+                            }
+                            if (quickStoryText.isNotBlank()) {
+                                IconButton(
+                                    onClick = { quickStoryText = "" },
+                                    modifier = Modifier.testTag("quick_clear_story_button")
+                                ) {
+                                    Icon(Icons.Default.Clear, contentDescription = strings.clearLabel)
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = strings.instantCartoonHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = quickStoryText,
+                        onValueChange = { quickStoryText = it },
+                        placeholder = { Text(strings.instantCartoonPlaceholder) },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_story_input")
+                    )
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(StoryCategory.entries) { cat ->
+                            FilterChip(
+                                selected = quickCategory == cat,
+                                onClick = { quickCategory = cat },
+                                label = { Text(cat.label(uiLanguage)) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.autoVoiceLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = quickAutoVoice,
+                            onCheckedChange = { quickAutoVoice = it }
+                        )
+                    }
+
+                    Button(
+                        onClick = { onQuickMake2DCartoon(quickStoryText, quickCategory, quickAutoVoice) },
+                        enabled = !isBuildingCartoon,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_make_2d_cartoon_button")
+                    ) {
+                        if (isBuildingCartoon) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.creatingCartoonLabel)
+                        } else {
+                            Icon(Icons.Default.PlayCircleFilled, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.make2dCartoonBtn)
                         }
                     }
                 }

@@ -145,7 +145,7 @@ class OfflineStoryEngine : AiStoryProvider {
         language: StudioLanguage,
         cast: List<String>
     ): StoryboardScene {
-        val backdrop = if (index % 2 == 1) "village" else "fantasy"
+        val backdrop = StoryboardHelper.detectBackdropKey("$idea $index", index)
         return when (language) {
             StudioLanguage.BENGALI -> {
                 val (scTitle, narr, dial) = when (index) {

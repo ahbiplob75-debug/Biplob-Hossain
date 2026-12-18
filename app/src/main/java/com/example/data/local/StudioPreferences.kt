@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 private val Context.studioDataStore: DataStore<Preferences> by preferencesDataStore(name = "creative_studio_prefs")
 
 data class StudioSettings(
-    val uiLanguage: StudioLanguage = StudioLanguage.ENGLISH,
+    val uiLanguage: StudioLanguage = StudioLanguage.BENGALI,
     val themePreference: ThemePreference = ThemePreference.DARK,
     val offlineOnlyMode: Boolean = false,
     val aiImageConsentGranted: Boolean = false
@@ -32,7 +32,7 @@ class StudioPreferences(private val context: Context) {
     val settingsFlow: Flow<StudioSettings> = context.studioDataStore.data.map { prefs ->
         val lang = prefs[Keys.UI_LANGUAGE]?.let { code ->
             StudioLanguage.entries.firstOrNull { it.code == code }
-        } ?: StudioLanguage.ENGLISH
+        } ?: StudioLanguage.BENGALI
 
         val theme = prefs[Keys.THEME_PREF]?.let { name ->
             ThemePreference.entries.firstOrNull { it.name == name }

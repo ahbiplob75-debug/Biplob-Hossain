@@ -104,7 +104,7 @@ class FirebaseAiStoryProvider : AiStoryProvider, AiCharacterProvider {
                         "dialogue" to Schema.string(description = "Character spoken dialogue in target language"),
                         "visualPrompt" to Schema.string(description = "Detailed visual scene prompt in English"),
                         "durationSec" to Schema.integer(),
-                        "backdropKey" to Schema.enumeration(listOf("village", "fantasy", "studio"))
+                        "backdropKey" to Schema.enumeration(listOf("village", "fantasy", "park", "night", "city", "room", "studio"))
                     )
                 )
             )
@@ -188,13 +188,15 @@ class FirebaseAiStoryProvider : AiStoryProvider, AiCharacterProvider {
         sceneCount: Int
     ): Result<GeneratedStoryResult> {
         return try {
+            val isLongSeed = idea.trim().length > 100 || idea.contains('\n')
             val prompt = """
-                Create an original animated video storyboard.
+                Convert this ${if (isLongSeed) "pasted story" else "story idea"} into an expressive 2D cartoon storyboard.
+                ${if (isLongSeed) "Preserve the user's plot, characters, and events faithfully while formatting them into vivid cartoon scenes with natural spoken dialogues." else "Expand the idea into a vivid animated story."}
                 Language: ${language.englishName} (${language.nativeLabel}, code=${language.code}).
                 Write title, synopsis, character descriptions, narration, and dialogue in ${language.englishName} (${language.nativeLabel}).
                 Category: ${category.labelEn}
                 Number of scenes: $sceneCount
-                User Idea / Script Seed: $idea
+                User Story / Seed: $idea
             """.trimIndent()
 
             val jsonText = runWithFailover(primaryStoryModel, fallbackStoryModel) { model ->

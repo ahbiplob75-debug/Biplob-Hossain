@@ -20,10 +20,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -44,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AspectRatioOption
@@ -54,11 +57,14 @@ import com.example.domain.model.ClipType
 import com.example.domain.model.FacialExpression
 import com.example.domain.model.Keyframe2D
 import com.example.domain.model.Layer2DItem
+import com.example.domain.model.StudioLanguage
 import com.example.domain.model.TextAnimationStyle
 import com.example.domain.model.TimelineClip
 import com.example.domain.model.TransitionType
 import com.example.domain.model.VideoProject
+import com.example.localization.LocalizedStrings
 import com.example.ui.components.LiveClipPreviewCanvas
+import com.example.ui.components.StudioClipboardHelper
 import com.example.ui.components.StudioTopBar
 
 @Composable
@@ -66,6 +72,7 @@ fun Studio2DScreen(
     project: VideoProject,
     selectedClipIndex: Int,
     characters: List<CharacterProfile>,
+    uiLanguage: StudioLanguage = project.language,
     onBack: () -> Unit,
     onSelectClip: (Int) -> Unit,
     onAdd2DClip: (TimelineClip) -> Unit,
@@ -73,8 +80,11 @@ fun Studio2DScreen(
     onUpdateAspectRatio: (AspectRatioOption) -> Unit,
     onImportBackdrop: (Uri) -> Unit,
     onImportCustomCharacterImage: (Uri, (String) -> Unit) -> Unit,
+    onSpeakText: (String) -> Unit = {},
     onExport: () -> Unit
 ) {
+    val context = LocalContext.current
+    val strings = LocalizedStrings.get(uiLanguage)
     val clip = project.clips.getOrElse(selectedClipIndex) {
         project.clips.firstOrNull() ?: TimelineClip(title = "2D Scene 1", clipType = ClipType.SCENE_2D)
     }
@@ -108,8 +118,8 @@ fun Studio2DScreen(
     Scaffold(
         topBar = {
             StudioTopBar(
-                title = "2D Animation Studio",
-                subtitle = "${project.name} • Offline Keyframe Engine",
+                title = strings.studio2dTitle,
+                subtitle = "${project.name} • 2D Engine",
                 onBack = onBack,
                 onExportClick = onExport
             )
@@ -126,9 +136,11 @@ fun Studio2DScreen(
                 LiveClipPreviewCanvas(
                     clip = clip,
                     aspectRatio = project.aspectRatio,
-                    language = project.language,
+                    language = uiLanguage,
                     subtitles = project.subtitles,
-                    allClips = project.clips
+                    allClips = project.clips,
+                    defaultFullSequence = project.clips.size > 1,
+                    onSpeakText = onSpeakText
                 )
             }
 
@@ -200,11 +212,20 @@ fun Studio2DScreen(
 
             // Background Selection
             item {
+                val backdropOptions = listOf(
+                    "village" to strings.backdropVillage,
+                    "park" to strings.backdropPark,
+                    "fantasy" to strings.backdropFantasy,
+                    "night" to strings.backdropNight,
+                    "city" to strings.backdropCity,
+                    "room" to strings.backdropRoom,
+                    "studio" to strings.backdropStudio
+                )
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Environment & Background", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.backdropSectionTitle, style = MaterialTheme.typography.titleMedium)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("village" to "Village", "fantasy" to "Lantern Forest", "studio" to "Grid Studio")) { (key, label) ->
+                            items(backdropOptions) { (key, label) ->
                                 FilterChip(
                                     selected = clip.bundledBackdropKey == key && clip.mediaUri == null,
                                     onClick = { onUpdateClip { it.copy(bundledBackdropKey = key, mediaUri = null, clipType = ClipType.SCENE_2D) } },
@@ -438,6 +459,25 @@ fun Studio2DScreen(
                             }
                         }
                         OutlinedTextField(
+                            value = clip.speechBubbleText,
+                            onValueChange = { bubble -> onUpdateClip { it.copy(speechBubbleText = bubble) } },
+                            label = { Text(strings.speechBubbleLabel) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    val pasted = StudioClipboardHelper.pasteText(context)
+                                    if (!pasted.isNullOrBlank()) {
+                                        onUpdateClip { it.copy(speechBubbleText = pasted.take(120)) }
+                                    }
+                                }) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = strings.pasteLabel)
+                                }
+                            },
+                            maxLines = 2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("speech_bubble_input")
+                        )
+                        OutlinedTextField(
                             value = clip.overlayText,
                             onValueChange = { txt -> onUpdateClip { it.copy(overlayText = txt) } },
                             label = { Text("Scene Title / Overlay Text") },
@@ -454,6 +494,19 @@ fun Studio2DScreen(
                             }
                         }
                     }
+                }
+            }
+
+            item {
+                Button(
+                    onClick = onExport,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("studio2d_export_cta")
+                ) {
+                    Icon(Icons.Default.MovieCreation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.renderExportCta)
                 }
             }
         }

@@ -175,7 +175,7 @@ class StudioCanvasRenderer(private val context: Context) {
                 if (backdrop != null) {
                     drawBitmapCover(canvas, backdrop, w, h, filterPaint)
                 } else {
-                    drawStudioGridBackdrop(canvas, w, h, bgColor)
+                    drawProcedural2DBackdrop(canvas, w, h, clip.bundledBackdropKey, bgColor, timeSec)
                 }
             }
         }
@@ -183,6 +183,26 @@ class StudioCanvasRenderer(private val context: Context) {
         // Render 2D Layers & Cartoon Characters
         for (layer in clip.layers2D) {
             drawLayer2D(canvas, w, h, layer, clampedProgress, timeSec)
+        }
+
+        // Cartoon Speech Bubble above speaking character
+        if (clip.speechBubbleText.isNotBlank()) {
+            val speakerLayer = clip.layers2D.firstOrNull {
+                it.action == CharacterAction.TALK || it.expression == FacialExpression.SPEAKING
+            } ?: clip.layers2D.firstOrNull()
+            val anchorPose = speakerLayer?.let { interpolateLayerPose(it, clampedProgress) }
+            val anchorX = (anchorPose?.x ?: 0.5f) * w
+            val anchorY = ((anchorPose?.y ?: 0.68f) * h) - (minOf(w, h) * 0.25f * (anchorPose?.scale ?: 1f))
+            drawSpeechBubble(
+                canvas = canvas,
+                w = w,
+                h = h,
+                text = clip.speechBubbleText,
+                anchorX = anchorX,
+                anchorY = anchorY,
+                progress = clampedProgress,
+                language = language
+            )
         }
 
         canvas.restore() // end camera transform
@@ -276,6 +296,146 @@ class StudioCanvasRenderer(private val context: Context) {
         val left = (w - dw) / 2f
         val top = (h - dh) / 2f
         canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), paint)
+    }
+
+    private fun drawProcedural2DBackdrop(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        key: String,
+        baseColor: Int,
+        timeSec: Float
+    ) {
+        when (key) {
+            "park" -> drawParkBackdrop(canvas, w, h, timeSec)
+            "night" -> drawNightBackdrop(canvas, w, h, timeSec)
+            "city" -> drawCityBackdrop(canvas, w, h, timeSec)
+            "room" -> drawRoomBackdrop(canvas, w, h)
+            else -> drawStudioGridBackdrop(canvas, w, h, baseColor)
+        }
+    }
+
+    private fun drawParkBackdrop(canvas: Canvas, w: Float, h: Float, timeSec: Float) {
+        val sky = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h * 0.72f, Color.rgb(96, 185, 250), Color.rgb(209, 240, 255), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, w, h, sky)
+        // Warm sun
+        val sunPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(253, 224, 71) }
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 253, 224, 71) }
+        canvas.drawCircle(w * 0.84f, h * 0.18f, minOf(w, h) * 0.11f, glowPaint)
+        canvas.drawCircle(w * 0.84f, h * 0.18f, minOf(w, h) * 0.07f, sunPaint)
+        // Drifting cartoon clouds
+        drawCartoonCloud(canvas, ((w * 0.2f + timeSec * 14f) % (w * 1.2f)) - w * 0.1f, h * 0.18f, minOf(w, h) * 0.09f)
+        drawCartoonCloud(canvas, ((w * 0.6f + timeSec * 9f) % (w * 1.2f)) - w * 0.1f, h * 0.26f, minOf(w, h) * 0.07f)
+        // Rolling green hills
+        val backHill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(74, 222, 128) }
+        val frontHill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 197, 94) }
+        canvas.drawOval(RectF(-w * 0.15f, h * 0.54f, w * 0.75f, h * 1.15f), backHill)
+        canvas.drawOval(RectF(w * 0.25f, h * 0.58f, w * 1.15f, h * 1.18f), frontHill)
+        canvas.drawRect(0f, h * 0.72f, w, h, Paint().apply { color = Color.rgb(22, 163, 74) })
+        // Cartoon trees
+        drawCartoonTree(canvas, w * 0.14f, h * 0.72f, minOf(w, h) * 0.16f)
+        drawCartoonTree(canvas, w * 0.88f, h * 0.74f, minOf(w, h) * 0.14f)
+    }
+
+    private fun drawNightBackdrop(canvas: Canvas, w: Float, h: Float, timeSec: Float) {
+        val sky = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h, Color.rgb(15, 23, 42), Color.rgb(49, 46, 129), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, w, h, sky)
+        // Crescent Moon
+        val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(254, 249, 195) }
+        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(22, 28, 62) }
+        val r = minOf(w, h) * 0.08f
+        canvas.drawCircle(w * 0.82f, h * 0.18f, r, moonPaint)
+        canvas.drawCircle(w * 0.82f + r * 0.35f, h * 0.18f - r * 0.15f, r * 0.88f, cutPaint)
+        // Twinkling stars
+        val starPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0..16) {
+            val sx = ((i * 73 + 29) % 94 + 3) / 100f * w
+            val sy = ((i * 41 + 11) % 48 + 5) / 100f * h
+            val alpha = (130 + (sin(timeSec * 3.5f + i) * 120)).toInt().coerceIn(40, 255)
+            starPaint.color = Color.argb(alpha, 255, 255, 224)
+            canvas.drawCircle(sx, sy, (minOf(w, h) * 0.005f).coerceAtLeast(2f), starPaint)
+        }
+        // Night meadow silhouettes + fireflies
+        canvas.drawOval(RectF(-w * 0.1f, h * 0.68f, w * 1.1f, h * 1.25f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(17, 24, 39) })
+        val fireflyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (i in 0..7) {
+            val fx = w * (0.12f + i * 0.11f) + sin(timeSec * 1.6f + i) * w * 0.03f
+            val fy = h * 0.62f + cos(timeSec * 2.1f + i * 2) * h * 0.06f
+            fireflyPaint.color = Color.argb(180, 250, 204, 21)
+            canvas.drawCircle(fx, fy, minOf(w, h) * 0.008f, fireflyPaint)
+        }
+    }
+
+    private fun drawCityBackdrop(canvas: Canvas, w: Float, h: Float, timeSec: Float) {
+        val sky = Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, h * 0.72f, Color.rgb(56, 189, 248), Color.rgb(254, 240, 138), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, w, h, sky)
+        drawCartoonCloud(canvas, ((w * 0.28f + timeSec * 11f) % (w * 1.2f)) - w * 0.1f, h * 0.15f, minOf(w, h) * 0.08f)
+        // Cartoon skyline buildings
+        val bPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val winPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(254, 240, 138) }
+        val specs = listOf(0.05f to 0.36f, 0.18f to 0.26f, 0.33f to 0.42f, 0.50f to 0.30f, 0.67f to 0.38f, 0.82f to 0.28f)
+        val colors = listOf(Color.rgb(51, 65, 85), Color.rgb(71, 85, 105), Color.rgb(30, 58, 138))
+        specs.forEachIndexed { idx, (bx, topY) ->
+            bPaint.color = colors[idx % colors.size]
+            val bw = w * 0.14f
+            canvas.drawRoundRect(RectF(w * bx, h * topY, w * bx + bw, h * 0.72f), 8f, 8f, bPaint)
+            for (r in 0..3) {
+                for (c in 0..1) {
+                    canvas.drawRect(
+                        w * bx + bw * (0.22f + c * 0.4f),
+                        h * topY + h * (0.04f + r * 0.06f),
+                        w * bx + bw * (0.42f + c * 0.4f),
+                        h * topY + h * (0.07f + r * 0.06f),
+                        winPaint
+                    )
+                }
+            }
+        }
+        // Road & sidewalk
+        canvas.drawRect(0f, h * 0.70f, w, h * 0.76f, Paint().apply { color = Color.rgb(148, 163, 184) })
+        canvas.drawRect(0f, h * 0.76f, w, h, Paint().apply { color = Color.rgb(30, 41, 59) })
+    }
+
+    private fun drawRoomBackdrop(canvas: Canvas, w: Float, h: Float) {
+        // Cozy cartoon wall & wooden floor
+        canvas.drawRect(0f, 0f, w, h * 0.72f, Paint().apply { color = Color.rgb(254, 243, 199) })
+        canvas.drawRect(0f, h * 0.72f, w, h, Paint().apply { color = Color.rgb(180, 120, 72) })
+        // Window with sky view
+        val winRect = RectF(w * 0.10f, h * 0.14f, w * 0.34f, h * 0.48f)
+        canvas.drawRoundRect(winRect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(125, 211, 252) })
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(120, 53, 15)
+            style = Paint.Style.STROKE
+            strokeWidth = (minOf(w, h) * 0.015f).coerceAtLeast(3f)
+        }
+        canvas.drawRoundRect(winRect, 12f, 12f, framePaint)
+        canvas.drawLine(winRect.centerX(), winRect.top, winRect.centerX(), winRect.bottom, framePaint)
+        canvas.drawLine(winRect.left, winRect.centerY(), winRect.right, winRect.centerY(), framePaint)
+        // Rug
+        canvas.drawOval(RectF(w * 0.22f, h * 0.78f, w * 0.78f, h * 0.94f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(245, 158, 11) })
+    }
+
+    private fun drawCartoonCloud(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 255, 255, 255) }
+        canvas.drawCircle(cx, cy, r, p)
+        canvas.drawCircle(cx - r * 0.8f, cy + r * 0.22f, r * 0.72f, p)
+        canvas.drawCircle(cx + r * 0.85f, cy + r * 0.2f, r * 0.76f, p)
+    }
+
+    private fun drawCartoonTree(canvas: Canvas, cx: Float, groundY: Float, size: Float) {
+        val trunk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(120, 53, 15) }
+        val leaf = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(21, 128, 61) }
+        val leafHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 197, 94) }
+        canvas.drawRoundRect(RectF(cx - size * 0.14f, groundY - size * 0.8f, cx + size * 0.14f, groundY + size * 0.05f), 6f, 6f, trunk)
+        canvas.drawCircle(cx, groundY - size * 1.05f, size * 0.52f, leaf)
+        canvas.drawCircle(cx - size * 0.34f, groundY - size * 0.85f, size * 0.38f, leafHighlight)
+        canvas.drawCircle(cx + size * 0.34f, groundY - size * 0.85f, size * 0.38f, leafHighlight)
     }
 
     private fun drawStudioGridBackdrop(canvas: Canvas, w: Float, h: Float, baseColor: Int) {
@@ -375,15 +535,16 @@ class StudioCanvasRenderer(private val context: Context) {
             val b = kfs[i + 1]
             if (progress in a.timeFraction..b.timeFraction) {
                 val span = (b.timeFraction - a.timeFraction).coerceAtLeast(0.0001f)
-                val f = (progress - a.timeFraction) / span
+                val linearF = (progress - a.timeFraction) / span
+                val easedF = ((1.0 - cos(linearF * PI)) / 2.0).toFloat()
                 return Keyframe2D(
                     timeFraction = progress,
-                    x = a.x + (b.x - a.x) * f,
-                    y = a.y + (b.y - a.y) * f,
-                    scale = a.scale + (b.scale - a.scale) * f,
-                    rotationDeg = a.rotationDeg + (b.rotationDeg - a.rotationDeg) * f,
-                    action = if (f < 0.5f) a.action else b.action,
-                    expression = if (f < 0.5f) a.expression else b.expression
+                    x = a.x + (b.x - a.x) * easedF,
+                    y = a.y + (b.y - a.y) * easedF,
+                    scale = a.scale + (b.scale - a.scale) * easedF,
+                    rotationDeg = a.rotationDeg + (b.rotationDeg - a.rotationDeg) * easedF,
+                    action = if (linearF < 0.5f) a.action else b.action,
+                    expression = if (linearF < 0.5f) a.expression else b.expression
                 )
             }
         }
@@ -431,17 +592,20 @@ class StudioCanvasRenderer(private val context: Context) {
         canvas.save()
         canvas.translate(0f, bobY)
 
-        // Legs
+        // Legs & Shoes
         val legPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(30, 41, 59)
             style = Paint.Style.STROKE
             strokeWidth = (size * 0.11f).coerceAtLeast(6f)
             strokeCap = Paint.Cap.ROUND
         }
+        val shoePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(15, 23, 42) }
         val leftFootX = -size * 0.11f + walkPhase * size * 0.18f
         val rightFootX = size * 0.11f - walkPhase * size * 0.18f
-        canvas.drawLine(-size * 0.09f, size * 0.05f, leftFootX, size * 0.31f, legPaint)
-        canvas.drawLine(size * 0.09f, size * 0.05f, rightFootX, size * 0.31f, legPaint)
+        canvas.drawLine(-size * 0.09f, size * 0.05f, leftFootX, size * 0.30f, legPaint)
+        canvas.drawLine(size * 0.09f, size * 0.05f, rightFootX, size * 0.30f, legPaint)
+        canvas.drawOval(RectF(leftFootX - size * 0.07f, size * 0.27f, leftFootX + size * 0.09f, size * 0.34f), shoePaint)
+        canvas.drawOval(RectF(rightFootX - size * 0.07f, size * 0.27f, rightFootX + size * 0.09f, size * 0.34f), shoePaint)
 
         // Torso / Outfit (respects bodyWidthScale proportion)
         val bodyW = (layer.bodyWidthScale).coerceIn(0.7f, 1.4f)
@@ -449,6 +613,9 @@ class StudioCanvasRenderer(private val context: Context) {
         val torsoRect = RectF(-size * 0.20f * bodyW, -size * 0.32f, size * 0.20f * bodyW, size * 0.08f)
         canvas.drawRoundRect(torsoRect, size * 0.10f, size * 0.10f, torsoPaint)
         canvas.drawRoundRect(torsoRect, size * 0.10f, size * 0.10f, strokePaint)
+        // Collar / shirt accent
+        val collarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 255, 255, 255) }
+        canvas.drawArc(RectF(-size * 0.09f, -size * 0.35f, size * 0.09f, -size * 0.24f), 0f, 180f, true, collarPaint)
 
         // Arms
         val armPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -479,17 +646,33 @@ class StudioCanvasRenderer(private val context: Context) {
         canvas.drawCircle(0f, headY, headR, skinPaint)
         canvas.drawCircle(0f, headY, headR, strokePaint)
 
-        // Hair cap
+        // Hair cap & bangs
         val hairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hairColor }
         val hairRect = RectF(-headR * 1.04f, headY - headR * 1.08f, headR * 1.04f, headY + headR * 0.15f)
         canvas.drawArc(hairRect, 180f, 180f, true, hairPaint)
 
-        // Eyes & Eyebrows
-        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(15, 23, 42) }
-        val eyeY = headY - headR * 0.05f
-        val eyeR = headR * 0.13f
-        canvas.drawCircle(-headR * 0.36f, eyeY, eyeR, eyePaint)
-        canvas.drawCircle(headR * 0.36f, eyeY, eyeR, eyePaint)
+        // Expressive Cartoon Eyes with Sclera, Catchlight & Natural Blink
+        val eyeY = headY - headR * 0.04f
+        val eyeR = headR * 0.16f
+        val isBlinking = (timeSec % 3.4f) > 3.22f
+        if (isBlinking) {
+            val blinkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(15, 23, 42)
+                strokeWidth = (size * 0.025f).coerceAtLeast(2f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(-headR * 0.48f, eyeY, -headR * 0.24f, eyeY, blinkPaint)
+            canvas.drawLine(headR * 0.24f, eyeY, headR * 0.48f, eyeY, blinkPaint)
+        } else {
+            val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            val pupilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(15, 23, 42) }
+            canvas.drawCircle(-headR * 0.36f, eyeY, eyeR, whitePaint)
+            canvas.drawCircle(headR * 0.36f, eyeY, eyeR, whitePaint)
+            canvas.drawCircle(-headR * 0.34f, eyeY, eyeR * 0.62f, pupilPaint)
+            canvas.drawCircle(headR * 0.38f, eyeY, eyeR * 0.62f, pupilPaint)
+            canvas.drawCircle(-headR * 0.39f, eyeY - eyeR * 0.22f, eyeR * 0.22f, whitePaint)
+            canvas.drawCircle(headR * 0.33f, eyeY - eyeR * 0.22f, eyeR * 0.22f, whitePaint)
+        }
 
         val browPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = hairColor
@@ -498,16 +681,16 @@ class StudioCanvasRenderer(private val context: Context) {
         }
         when (expression) {
             FacialExpression.ANGRY -> {
-                canvas.drawLine(-headR * 0.52f, eyeY - headR * 0.32f, -headR * 0.18f, eyeY - headR * 0.18f, browPaint)
-                canvas.drawLine(headR * 0.52f, eyeY - headR * 0.32f, headR * 0.18f, eyeY - headR * 0.18f, browPaint)
+                canvas.drawLine(-headR * 0.52f, eyeY - headR * 0.34f, -headR * 0.18f, eyeY - headR * 0.20f, browPaint)
+                canvas.drawLine(headR * 0.52f, eyeY - headR * 0.34f, headR * 0.18f, eyeY - headR * 0.20f, browPaint)
             }
             FacialExpression.SURPRISED -> {
-                canvas.drawLine(-headR * 0.52f, eyeY - headR * 0.36f, -headR * 0.18f, eyeY - headR * 0.38f, browPaint)
-                canvas.drawLine(headR * 0.18f, eyeY - headR * 0.38f, headR * 0.52f, eyeY - headR * 0.36f, browPaint)
+                canvas.drawLine(-headR * 0.52f, eyeY - headR * 0.40f, -headR * 0.18f, eyeY - headR * 0.42f, browPaint)
+                canvas.drawLine(headR * 0.18f, eyeY - headR * 0.42f, headR * 0.52f, eyeY - headR * 0.40f, browPaint)
             }
             else -> {
-                canvas.drawLine(-headR * 0.50f, eyeY - headR * 0.25f, -headR * 0.20f, eyeY - headR * 0.28f, browPaint)
-                canvas.drawLine(headR * 0.20f, eyeY - headR * 0.28f, headR * 0.50f, eyeY - headR * 0.25f, browPaint)
+                canvas.drawLine(-headR * 0.50f, eyeY - headR * 0.28f, -headR * 0.20f, eyeY - headR * 0.31f, browPaint)
+                canvas.drawLine(headR * 0.20f, eyeY - headR * 0.31f, headR * 0.50f, eyeY - headR * 0.28f, browPaint)
             }
         }
 
@@ -677,6 +860,78 @@ class StudioCanvasRenderer(private val context: Context) {
         canvas.save()
         canvas.translate(w / 2f - maxTextWidth / 2f, centerY - layout.height / 2f)
         layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun drawSpeechBubble(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        text: String,
+        anchorX: Float,
+        anchorY: Float,
+        progress: Float,
+        language: StudioLanguage
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val popScale = (progress * 5f).coerceIn(0f, 1f).let { 0.85f + 0.15f * it }
+
+        val textSizePx = (minOf(w, h) * 0.038f).coerceIn(15f, 38f)
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = textSizePx
+            typeface = Typeface.create(typefaceFor(language), Typeface.BOLD)
+        }
+        val maxTextW = (w * 0.48f).toInt().coerceAtLeast(100)
+        val layout = StaticLayout.Builder
+            .obtain(clean, 0, clean.length, textPaint, maxTextW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setMaxLines(3)
+            .build()
+
+        var maxLineW = 0f
+        for (i in 0 until layout.lineCount) {
+            maxLineW = maxOf(maxLineW, layout.getLineWidth(i))
+        }
+        val padH = textSizePx * 0.9f
+        val padV = textSizePx * 0.55f
+        val bubbleW = (maxLineW + padH * 2f).coerceIn(w * 0.20f, w * 0.60f)
+        val bubbleH = layout.height + padV * 2f
+
+        val cx = anchorX.coerceIn(bubbleW / 2f + 16f, w - bubbleW / 2f - 16f)
+        val cy = (anchorY - bubbleH * 0.72f).coerceIn(bubbleH / 2f + 14f, h * 0.48f)
+        val bubbleRect = RectF(cx - bubbleW / 2f, cy - bubbleH / 2f, cx + bubbleW / 2f, cy + bubbleH / 2f)
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(245, 255, 255, 255)
+            setShadowLayer(8f, 0f, 3f, Color.argb(90, 0, 0, 0))
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            style = Paint.Style.STROKE
+            strokeWidth = (minOf(w, h) * 0.005f).coerceAtLeast(2f)
+        }
+
+        canvas.save()
+        canvas.scale(popScale, popScale, cx, cy)
+        // Pointer tail toward character
+        val tailX = anchorX.coerceIn(bubbleRect.left + 18f, bubbleRect.right - 18f)
+        val tailPath = Path().apply {
+            moveTo(tailX - 12f, bubbleRect.bottom - 2f)
+            lineTo(anchorX.coerceIn(20f, w - 20f), (bubbleRect.bottom + 18f).coerceAtMost(h * 0.7f))
+            lineTo(tailX + 12f, bubbleRect.bottom - 2f)
+            close()
+        }
+        canvas.drawPath(tailPath, fillPaint)
+        canvas.drawRoundRect(bubbleRect, 20f, 20f, fillPaint)
+        canvas.drawRoundRect(bubbleRect, 20f, 20f, borderPaint)
+
+        canvas.save()
+        canvas.translate(cx - maxTextW / 2f, cy - layout.height / 2f)
+        layout.draw(canvas)
+        canvas.restore()
         canvas.restore()
     }
 

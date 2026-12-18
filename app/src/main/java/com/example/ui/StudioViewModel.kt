@@ -52,6 +52,7 @@ import com.example.engine.ExportOutcome
 import com.example.engine.TtsLanguageStatus
 import com.example.engine.VideoExportEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 
@@ -491,40 +494,74 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _statusBanner.value = "Applied consistent character outfits & traits across all scene prompts."
     }
 
-    fun convertStoryboardToTimelineClips(as2DAnimation: Boolean) {
-        val proj = _activeProject.value ?: return
+    private fun buildClipsAndSubtitlesFromStory(
+        proj: VideoProject,
+        as2DAnimation: Boolean,
+        availableChars: List<CharacterProfile>
+    ): Pair<List<TimelineClip>, List<SubtitleCue>> {
         val scenes = proj.storyData.scenes
-        if (scenes.isEmpty()) return
-        val availableChars = characters.value
-
         var cursorMs = 0L
         val newClips = scenes.map { sc ->
             val durMs = (sc.durationSec.coerceIn(2, 15)) * 1000L
+            val sceneText = "${sc.title} ${sc.narration} ${sc.dialogue}"
+            val (primaryAction, primaryExpr) = StoryboardHelper.inferActionAndExpression(
+                text = sceneText,
+                isSpeakingCharacter = sc.dialogue.isNotBlank()
+            )
+            val bubble = sc.dialogue.ifBlank { sc.narration.take(90) }
             val sceneLayers = if (as2DAnimation) {
                 val matched = sc.characterNames.mapIndexed { idx, cname ->
                     val profile = availableChars.firstOrNull { it.name.equals(cname, true) }
+                    val isSecond = idx % 2 == 1
+                    val (action, expr) = if (idx == 0) {
+                        primaryAction to primaryExpr
+                    } else {
+                        StoryboardHelper.inferActionAndExpression(sceneText, isSpeakingCharacter = false)
+                    }
+                    val startX = (0.24f + idx * 0.34f).coerceIn(0.18f, 0.78f)
+                    val endX = (if (isSecond) startX - 0.08f else startX + 0.12f).coerceIn(0.18f, 0.84f)
                     Layer2DItem(
                         name = profile?.name ?: cname,
                         characterId = profile?.id,
                         customImageUri = profile?.referenceImageUri,
                         skinColorHex = profile?.skinColorHex ?: "#E6A87C",
-                        outfitColorHex = profile?.primaryColorHex ?: "#22D3EE",
+                        outfitColorHex = profile?.primaryColorHex ?: if (isSecond) "#F59E0B" else "#22D3EE",
                         hairColorHex = profile?.hairColorHex ?: "#1E293B",
                         headScale = profile?.headScale ?: 1.0f,
                         bodyWidthScale = profile?.bodyWidthScale ?: 1.0f,
                         scale = profile?.proportionsScale ?: 1.0f,
-                        x = (0.3f + idx * 0.3f).coerceIn(0.2f, 0.8f),
+                        x = endX,
                         y = 0.68f,
-                        action = if (idx == 0) CharacterAction.TALK else CharacterAction.IDLE,
-                        expression = FacialExpression.HAPPY,
+                        flipHorizontal = isSecond,
+                        action = action,
+                        expression = expr,
                         keyframes = listOf(
-                            Keyframe2D(timeFraction = 0f, x = (0.25f + idx * 0.28f), y = 0.68f, action = CharacterAction.WALK, expression = FacialExpression.HAPPY),
-                            Keyframe2D(timeFraction = 1f, x = (0.40f + idx * 0.25f).coerceAtMost(0.82f), y = 0.68f, action = CharacterAction.TALK, expression = FacialExpression.SPEAKING)
+                            Keyframe2D(timeFraction = 0f, x = startX, y = 0.68f, action = CharacterAction.WALK, expression = FacialExpression.HAPPY),
+                            Keyframe2D(timeFraction = 0.35f, x = endX, y = 0.68f, action = action, expression = expr),
+                            Keyframe2D(timeFraction = 1f, x = endX, y = 0.68f, action = action, expression = expr)
                         )
                     )
                 }
                 matched.ifEmpty {
-                    listOf(Layer2DItem(name = "Narrator Hero", action = CharacterAction.TALK, expression = FacialExpression.HAPPY))
+                    val defaultChar = availableChars.firstOrNull()
+                    listOf(
+                        Layer2DItem(
+                            name = defaultChar?.name ?: "Narrator Hero",
+                            characterId = defaultChar?.id,
+                            customImageUri = defaultChar?.referenceImageUri,
+                            skinColorHex = defaultChar?.skinColorHex ?: "#E6A87C",
+                            outfitColorHex = defaultChar?.primaryColorHex ?: "#22D3EE",
+                            hairColorHex = defaultChar?.hairColorHex ?: "#1E293B",
+                            x = 0.45f,
+                            y = 0.68f,
+                            action = primaryAction,
+                            expression = primaryExpr,
+                            keyframes = listOf(
+                                Keyframe2D(timeFraction = 0f, x = 0.28f, y = 0.68f, action = CharacterAction.WALK, expression = FacialExpression.HAPPY),
+                                Keyframe2D(timeFraction = 1f, x = 0.52f, y = 0.68f, action = primaryAction, expression = primaryExpr)
+                            )
+                        )
+                    )
                 }
             } else emptyList()
 
@@ -539,6 +576,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 transition = TransitionType.CROSSFADE,
                 layers2D = sceneLayers,
                 overlayText = sc.title,
+                speechBubbleText = bubble,
                 visualPrompt = sc.visualPrompt
             )
         }
@@ -555,16 +593,186 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             cursorMs += durMs
             cue
         }
+        return newClips to newSubtitles
+    }
+
+    fun convertStoryboardToTimelineClips(as2DAnimation: Boolean) {
+        val proj = _activeProject.value ?: return
+        if (proj.storyData.scenes.isEmpty()) return
+        val (newClips, newSubtitles) = buildClipsAndSubtitlesFromStory(proj, as2DAnimation, characters.value)
 
         mutateProject {
             it.copy(
                 clips = newClips,
                 subtitles = newSubtitles,
+                studioMode = if (as2DAnimation) StudioMode.ANIMATION_2D else it.studioMode,
                 workflowStep = 5
             )
         }
         _selectedClipIndex.value = 0
-        _statusBanner.value = "Converted ${newClips.size} storyboard scenes into timeline clips & subtitles."
+        _statusBanner.value = "Converted ${newClips.size} storyboard scenes into animated clips & subtitles."
+    }
+
+    fun createInstant2DCartoonFromStory(
+        rawText: String,
+        category: StoryCategory = StoryCategory.MORAL_STORIES,
+        language: StudioLanguage = settings.value.uiLanguage,
+        useAiIfOnline: Boolean = true,
+        autoVoice: Boolean = true,
+        createNewProject: Boolean = false,
+        aspectRatio: AspectRatioOption = _activeProject.value?.aspectRatio ?: AspectRatioOption.LANDSCAPE_16_9,
+        onReady: () -> Unit = {}
+    ) {
+        val cleanText = rawText.trim()
+        if (cleanText.isBlank()) {
+            _statusBanner.value = when (language) {
+                StudioLanguage.BENGALI -> "অনুগ্রহ করে আগে একটি গল্প পেস্ট করুন বা আইডিয়া লিখুন।"
+                StudioLanguage.HINDI -> "कृपया पहले कहानी पेस्ट करें या आइडिया लिखें।"
+                StudioLanguage.ENGLISH -> "Please paste a story or enter an idea first."
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _storyUiState.value = StoryGenUiState.Loading(
+                when (language) {
+                    StudioLanguage.BENGALI -> "২ডি কার্টুন দৃশ্য, চরিত্র ও ভয়েস তৈরি হচ্ছে..."
+                    StudioLanguage.HINDI -> "2D कार्टून दृश्य और वॉइस तैयार हो रहे हैं..."
+                    StudioLanguage.ENGLISH -> "Creating 2D cartoon scenes, cast & voice..."
+                }
+            )
+            try {
+                val isLongPastedStory = cleanText.contains('\n') || cleanText.length > 140
+                val castList = characters.value
+
+                val generatedStoryResult = if (isLongPastedStory) {
+                    val split = StoryboardHelper.splitPastedStoryToStoryboard(
+                        rawStory = cleanText,
+                        category = category,
+                        language = language,
+                        castNames = castList.take(2).map { it.name }
+                    )
+                    com.example.ai.GeneratedStoryResult(
+                        story = split,
+                        suggestedCharacters = emptyList(),
+                        providerUsed = "Instant Story-to-2D Engine"
+                    )
+                } else if (useAiIfOnline && isHybridOnlineActive.value) {
+                    aiStoryProvider.generateStoryAndStoryboard(cleanText, category, language, 4)
+                        .getOrElse {
+                            offlineStoryEngine.generateStoryAndStoryboard(cleanText, category, language, 4).getOrThrow()
+                        }
+                } else {
+                    offlineStoryEngine.generateStoryAndStoryboard(cleanText, category, language, 4).getOrThrow()
+                }
+
+                generatedStoryResult.suggestedCharacters.forEach { repository.saveCharacter(it) }
+                val updatedCast = repository.charactersFlow.first()
+
+                val baseProj = if (createNewProject || _activeProject.value == null) {
+                    VideoProject(
+                        name = generatedStoryResult.story.title.take(36).ifBlank { "2D Cartoon Story" },
+                        studioMode = StudioMode.ANIMATION_2D,
+                        language = language,
+                        category = category,
+                        aspectRatio = aspectRatio,
+                        storyData = generatedStoryResult.story
+                    )
+                } else {
+                    _activeProject.value!!.copy(
+                        name = generatedStoryResult.story.title.take(36).ifBlank { _activeProject.value!!.name },
+                        studioMode = StudioMode.ANIMATION_2D,
+                        language = language,
+                        category = category,
+                        aspectRatio = aspectRatio,
+                        storyData = generatedStoryResult.story
+                    )
+                }
+
+                val (newClips, newSubtitles) = buildClipsAndSubtitlesFromStory(
+                    proj = baseProj,
+                    as2DAnimation = true,
+                    availableChars = updatedCast
+                )
+
+                val generatedAudioTracks = mutableListOf<AudioTrackItem>()
+                if (autoVoice) {
+                    var cursorMs = 0L
+                    generatedStoryResult.story.scenes.forEachIndexed { idx, sc ->
+                        val spoken = sc.dialogue.ifBlank { sc.narration }
+                        val clipDur = newClips.getOrNull(idx)?.durationMs ?: 4000L
+                        if (spoken.isNotBlank()) {
+                            val outFile = File(
+                                repository.getAudioDir(),
+                                "cartoon_tts_${idx + 1}_${System.currentTimeMillis()}.wav"
+                            )
+                            val synthOk = withTimeoutOrNull(2500L) {
+                                audioEngine.synthesizeToWavFile(spoken, language, outFile, 1.05f, 1.0f)
+                            } ?: false
+                            if (synthOk) {
+                                generatedAudioTracks.add(
+                                    AudioTrackItem(
+                                        title = "Scene ${idx + 1} Voice (${language.nativeLabel})",
+                                        kind = AudioKind.NARRATION,
+                                        sourceUri = outFile.absolutePath,
+                                        ttsText = spoken,
+                                        language = language,
+                                        startMs = cursorMs,
+                                        durationMs = clipDur
+                                    )
+                                )
+                            }
+                        }
+                        cursorMs += clipDur
+                    }
+                    if (generatedAudioTracks.isEmpty()) {
+                        val totalSec = (newClips.sumOf { it.durationMs } / 1000L).toInt().coerceIn(4, 24)
+                        val musicFile = File(
+                            repository.getAudioDir(),
+                            "cartoon_flute_${System.currentTimeMillis()}.wav"
+                        )
+                        withContext(Dispatchers.IO) {
+                            audioEngine.generateBuiltInAudioWav("Warm Village Flute", musicFile, durationSec = totalSec)
+                        }
+                        generatedAudioTracks.add(
+                            AudioTrackItem(
+                                title = "Warm Village Flute (BG)",
+                                kind = AudioKind.MUSIC,
+                                sourceUri = musicFile.absolutePath,
+                                startMs = 0L,
+                                durationMs = totalSec * 1000L,
+                                volume = 0.45f,
+                                builtinPreset = "Warm Village Flute"
+                            )
+                        )
+                    }
+                }
+
+                val readyProject = baseProj.copy(
+                    clips = newClips,
+                    subtitles = newSubtitles,
+                    audioTracks = if (generatedAudioTracks.isNotEmpty()) generatedAudioTracks else baseProj.audioTracks,
+                    workflowStep = 5,
+                    updatedAt = System.currentTimeMillis()
+                )
+
+                repository.saveProject(readyProject)
+                _activeProject.value = readyProject
+                _selectedClipIndex.value = 0
+                _exportUiState.value = ExportUiState.Idle
+                _storyUiState.value = StoryGenUiState.Success(generatedStoryResult.providerUsed)
+                _statusBanner.value = when (language) {
+                    StudioLanguage.BENGALI -> "${newClips.size} দৃশ্যের ২ডি কার্টুন তৈরি হয়েছে! প্লে ও এক্সপোর্ট করুন।"
+                    StudioLanguage.HINDI -> "${newClips.size} दृश्यों का 2D कार्टून तैयार है!"
+                    StudioLanguage.ENGLISH -> "Created ${newClips.size}-scene 2D cartoon! Ready to preview & export."
+                }
+                onReady()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _storyUiState.value = StoryGenUiState.Error(e.localizedMessage ?: "Failed to build 2D cartoon.")
+            }
+        }
     }
 
     fun generateAiImageForScene(scene: StoryboardScene) {
@@ -1004,6 +1212,44 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exportProjectJsonString(): String? = _activeProject.value?.let { repository.exportProjectJson(it) }
+
+    fun saveAppApkToUri(destUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val strings = com.example.localization.LocalizedStrings.get(settings.value.uiLanguage)
+            val ok = runCatching {
+                val apkFile = File(ctx.applicationInfo.sourceDir)
+                if (!apkFile.exists()) return@runCatching false
+                ctx.contentResolver.openOutputStream(destUri)?.use { out ->
+                    apkFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                } ?: return@runCatching false
+                true
+            }.getOrDefault(false)
+            _statusBanner.value = if (ok) strings.apkSavedMsg else strings.apkErrorMsg
+        }
+    }
+
+    fun buildShareApkIntent(): Intent? {
+        val ctx = getApplication<Application>()
+        return runCatching {
+            val src = File(ctx.applicationInfo.sourceDir)
+            if (!src.exists()) return@runCatching null
+            val outApk = File(ctx.cacheDir, "CreativeAIStudio.apk")
+            src.inputStream().use { input ->
+                outApk.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outApk)
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/vnd.android.package-archive"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }.getOrNull()
+    }
 
     override fun onCleared() {
         super.onCleared()

@@ -45,6 +45,7 @@ import com.example.domain.model.ThemePreference
 import com.example.domain.model.TimelineClip
 import com.example.domain.model.VideoProject
 import com.example.localization.LocalizedStrings
+import com.example.ui.StoryGenUiState
 import com.example.ui.StudioViewModel
 import com.example.ui.navigation.StudioRoute
 import com.example.ui.screens.CharacterLibraryScreen
@@ -199,10 +200,23 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             projects = projects,
                             activeProject = activeProject,
                             isWideScreen = isWide,
+                            isBuildingCartoon = storyUiState is StoryGenUiState.Loading,
                             onLanguageChange = viewModel::setUiLanguage,
                             onCreateProject = { name, mode, aspect ->
                                 viewModel.createNewProject(name, mode, settings.uiLanguage, aspectRatio = aspect)
                             },
+                            onQuickMake2DCartoon = { text, cat, autoVoice ->
+                                viewModel.createInstant2DCartoonFromStory(
+                                    rawText = text,
+                                    category = cat,
+                                    language = settings.uiLanguage,
+                                    useAiIfOnline = true,
+                                    autoVoice = autoVoice,
+                                    createNewProject = true,
+                                    onReady = { navigateTo(StudioRoute.Studio2D) }
+                                )
+                            },
+                            onShowToast = viewModel::showStatusMessage,
                             onOpenProject = viewModel::selectProject,
                             onNavigate = ::navigateTo
                         )
@@ -211,6 +225,7 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                     composable<StudioRoute.StoryWorkflow> {
                         StoryWorkflowScreen(
                             project = safeProject,
+                            uiLanguage = settings.uiLanguage,
                             isHybridOnline = isHybridOnline,
                             aiImageConsentGranted = settings.aiImageConsentGranted,
                             storyUiState = storyUiState,
@@ -218,6 +233,18 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             onBack = { navController.popBackStack() },
                             onGenerateStory = viewModel::generateStoryAndStoryboard,
                             onBuildFromPastedStory = viewModel::buildStoryboardFromPastedStory,
+                            onOneTap2DCartoon = { text, cat, lang ->
+                                viewModel.createInstant2DCartoonFromStory(
+                                    rawText = text,
+                                    category = cat,
+                                    language = lang,
+                                    useAiIfOnline = true,
+                                    autoVoice = true,
+                                    createNewProject = false,
+                                    aspectRatio = safeProject.aspectRatio,
+                                    onReady = { navigateTo(StudioRoute.Studio2D) }
+                                )
+                            },
                             onUpdateStory = viewModel::updateStoryData,
                             onMoveScene = viewModel::moveStoryboardScene,
                             onAddScene = viewModel::addBlankStoryboardScene,
@@ -238,6 +265,7 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             project = safeProject,
                             selectedClipIndex = selectedClipIndex,
                             characters = characters,
+                            uiLanguage = settings.uiLanguage,
                             onBack = { navController.popBackStack() },
                             onSelectClip = viewModel::selectClipIndex,
                             onAdd2DClip = viewModel::addNewClip,
@@ -245,6 +273,9 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             onUpdateAspectRatio = { ar -> viewModel.setExportConfig(ar, safeProject.resolution) },
                             onImportBackdrop = viewModel::importBackgroundForSelectedClip,
                             onImportCustomCharacterImage = viewModel::importCharacterImage,
+                            onSpeakText = { spoken ->
+                                viewModel.previewTts(spoken, settings.uiLanguage, 1.05f, 1.0f)
+                            },
                             onExport = { navigateTo(StudioRoute.ExportScreen) }
                         )
                     }
@@ -366,6 +397,7 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             project = safeProject,
                             capabilities = viewModel.exportCapabilities,
                             exportUiState = exportUiState,
+                            uiLanguage = settings.uiLanguage,
                             onBack = { navController.popBackStack() },
                             onUpdateExportConfig = viewModel::setExportConfig,
                             onStartExport = viewModel::startMp4Export,
@@ -382,7 +414,10 @@ fun CreativeStudioApp(viewModel: StudioViewModel) {
                             onBack = { navController.popBackStack() },
                             onLanguageChange = viewModel::setUiLanguage,
                             onThemeChange = viewModel::setThemePreference,
-                            onOfflineOnlyChange = viewModel::setOfflineOnlyMode
+                            onOfflineOnlyChange = viewModel::setOfflineOnlyMode,
+                            onSaveApkToUri = viewModel::saveAppApkToUri,
+                            onBuildShareApkIntent = viewModel::buildShareApkIntent,
+                            onShowToast = viewModel::showStatusMessage
                         )
                     }
                 }

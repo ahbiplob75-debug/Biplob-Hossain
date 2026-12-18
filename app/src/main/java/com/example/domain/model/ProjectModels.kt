@@ -107,6 +107,7 @@ data class TimelineClip(
     val lighting3D: Lighting3DConfig = Lighting3DConfig(),
     val camera3D: Camera3DConfig = Camera3DConfig(),
     val overlayText: String = "",
+    val speechBubbleText: String = "",
     val textAnimation: TextAnimationStyle = TextAnimationStyle.FADE_IN,
     val visualPrompt: String = ""
 )

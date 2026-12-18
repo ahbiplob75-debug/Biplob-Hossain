@@ -111,29 +111,29 @@ object StoryboardHelper {
                 StudioLanguage.HINDI -> "दृश्य $sceneNum"
                 StudioLanguage.ENGLISH -> "Scene $sceneNum"
             }
-            val lines = segment.split(":").map { it.trim() }
-            val hasDialogueSpeaker = lines.size >= 2 && lines[0].length in 2..22 && !lines[0].contains(' ')
+            val colonIdx = segment.indexOf(':')
+            val hasDialogueSpeaker = colonIdx in 2..28 && !segment.substring(0, colonIdx).contains('\n')
             val narration = if (hasDialogueSpeaker) "" else segment
             val dialogue = if (hasDialogueSpeaker) segment else ""
-            val dur = (segment.length / 22).coerceIn(4, 12)
+            val dur = (segment.length / 20).coerceIn(4, 12)
             StoryboardScene(
                 sceneNumber = sceneNum,
                 title = defaultTitle,
                 narration = narration,
                 dialogue = dialogue,
-                visualPrompt = "${category.labelEn} animated scene $sceneNum: ${segment.take(120)}",
+                visualPrompt = "${category.labelEn} 2D cartoon scene $sceneNum: ${segment.take(120)}",
                 durationSec = dur,
                 characterNames = castNames,
-                backdropKey = if (sceneNum % 2 == 1) "village" else "fantasy"
+                backdropKey = detectBackdropKey(segment, sceneNum)
             )
         }
 
         val firstLine = rawSegments.firstOrNull().orEmpty().take(36)
         val title = firstLine.ifBlank { category.label(language) }
         val synopsis = when (language) {
-            StudioLanguage.BENGALI -> "ব্যবহারকারীর লেখা/পেস্ট করা গল্প (${scenes.size}টি দৃশ্য)"
-            StudioLanguage.HINDI -> "उपयोगकर्ता की लिखी/पेस्ट की गई कहानी (${scenes.size} दृश्य)"
-            StudioLanguage.ENGLISH -> "User script split into ${scenes.size} storyboard scenes."
+            StudioLanguage.BENGALI -> "আপনার লেখা/পেস্ট করা গল্প থেকে তৈরি ${scenes.size}টি ২ডি কার্টুন দৃশ্য"
+            StudioLanguage.HINDI -> "आपकी लिखी/पेस्ट की गई कहानी से बने ${scenes.size} 2D कार्टून दृश्य"
+            StudioLanguage.ENGLISH -> "User story converted into ${scenes.size} 2D cartoon scenes."
         }
         return StoryScriptData(
             idea = cleaned,
@@ -145,5 +145,47 @@ object StoryboardHelper {
             scenes = scenes,
             generatedByAi = false
         )
+    }
+
+    fun detectBackdropKey(text: String, sceneNum: Int): String {
+        val lower = text.lowercase()
+        return when {
+            listOf("রাত", "চাঁদ", "তারা", "অন্ধকার", "ভয়", "ভূত", "night", "moon", "star", "dark", "ghost", "रात", "चाँद", "अंधेरा").any { it in lower } -> "night"
+            listOf("পার্ক", "বাগান", "মাঠ", "ফুল", "গাছ", "খেলা", "park", "garden", "playground", "flower", "पार्क", "बगीचा", "मैदान").any { it in lower } -> "park"
+            listOf("শহর", "রাস্তা", "গাড়ি", "বাস", "দোকান", "বাজার", "city", "street", "road", "town", "car", "market", "शहर", "सड़क", "बाज़ार").any { it in lower } -> "city"
+            listOf("ঘর", "বাড়ি", "রুম", "স্কুল", "ক্লাস", "টেবিল", "room", "house", "home", "school", "class", "कमरा", "घर", "स्कूल").any { it in lower } -> "room"
+            listOf("বন", "জঙ্গল", "জাদু", "পরী", "স্বপ্ন", "লণ্ঠন", "forest", "magic", "lantern", "fairy", "dream", "जंगल", "जादू").any { it in lower } -> "fantasy"
+            listOf("গ্রাম", "নদী", "নৌকা", "পুকুর", "কৃষক", "village", "river", "boat", "pond", "गाँव", "नदी").any { it in lower } -> "village"
+            else -> when (sceneNum % 4) {
+                1 -> "village"
+                2 -> "park"
+                3 -> "fantasy"
+                else -> "city"
+            }
+        }
+    }
+
+    fun inferActionAndExpression(
+        text: String,
+        isSpeakingCharacter: Boolean
+    ): Pair<CharacterAction, FacialExpression> {
+        val lower = text.lowercase()
+        val expression = when {
+            listOf("খুশি", "হাসি", "আনন্দ", "মজা", "সুন্দর", "happy", "smile", "joy", "laugh", "fun", "खुश", "हँसी").any { it in lower } -> FacialExpression.HAPPY
+            listOf("দুঃখ", "কান্না", "মন খারাপ", "কষ্ট", "sad", "cry", "sorry", "tear", "दुःख", "रो").any { it in lower } -> FacialExpression.SAD
+            listOf("অবাক", "আশ্চর্য", "ভয়", "হঠাৎ", "wow", "surprise", "shock", "sudden", "!", "हैरान").any { it in lower } -> FacialExpression.SURPRISED
+            listOf("রাগ", "রেগে", "বকা", "ঝগড়া", "angry", "mad", "shout", "गुस्सा").any { it in lower } -> FacialExpression.ANGRY
+            isSpeakingCharacter -> FacialExpression.SPEAKING
+            else -> FacialExpression.HAPPY
+        }
+        val action = when {
+            listOf("দৌড়", "তাড়া", "পাল", "run", "chase", "sprint", "दौड़").any { it in lower } -> CharacterAction.RUN
+            listOf("হাঁট", "চলো", "যাচ্ছে", "গেল", "walk", "go", "stroll", "चल").any { it in lower } -> CharacterAction.WALK
+            listOf("লাফ", "খেলা", "নাচ", "উড়", "jump", "play", "dance", "leap", "कूद", "खेल").any { it in lower } -> CharacterAction.JUMP
+            listOf("হাত", "ডাক", "বিদায়", "হ্যালো", "স্বাগত", "wave", "hello", "bye", "welcome", "नमस्ते").any { it in lower } -> CharacterAction.WAVE
+            isSpeakingCharacter -> CharacterAction.TALK
+            else -> CharacterAction.IDLE
+        }
+        return action to expression
     }
 }

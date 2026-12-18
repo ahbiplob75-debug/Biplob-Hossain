@@ -2,7 +2,9 @@ package com.example
 
 import com.example.ai.OfflineStoryEngine
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.CharacterAction
 import com.example.domain.model.CharacterProfile
+import com.example.domain.model.FacialExpression
 import com.example.domain.model.ResolutionOption
 import com.example.domain.model.StoryCategory
 import com.example.domain.model.StoryboardHelper
@@ -11,6 +13,7 @@ import com.example.domain.model.StudioLanguage
 import com.example.domain.model.SubtitleCue
 import com.example.domain.model.SubtitleFontStyle
 import com.example.domain.model.SubtitlePosition
+import com.example.domain.model.TimelineClip
 import com.example.engine.Engine3DRenderer
 import com.example.engine.MediaAudioMixer
 import com.example.engine.PcmTrackSegment
@@ -167,5 +170,42 @@ class StudioEngineTest {
         assertTrue(result.scenes[0].narration.contains("গ্রামের এক ছোট ছেলে"))
         assertTrue(result.scenes[1].dialogue.contains("আরিফ:"))
         assertEquals(bengaliStory, result.fullScript)
+    }
+
+    @Test
+    fun backdropDetectorAndActionInference_mapsBengaliAndEnglishStoryCues() {
+        assertEquals("night", StoryboardHelper.detectBackdropKey("রাতের আকাশে চাঁদ উঠেছে", 1))
+        assertEquals("park", StoryboardHelper.detectBackdropKey("বাগানে ও পার্কে শিশুরা খেলছে", 2))
+        assertEquals("city", StoryboardHelper.detectBackdropKey("busy city road with cars", 3))
+        assertEquals("room", StoryboardHelper.detectBackdropKey("স্কুলের ঘরে বসে পড়ছে", 4))
+
+        val (walkAct, happyExpr) = StoryboardHelper.inferActionAndExpression(
+            "সে আনন্দে হাসি মুখে পার্কে হাঁটছে",
+            isSpeakingCharacter = false
+        )
+        assertEquals(CharacterAction.WALK, walkAct)
+        assertEquals(FacialExpression.HAPPY, happyExpr)
+
+        val (talkAct, speakExpr) = StoryboardHelper.inferActionAndExpression(
+            "আরিফ: তুমি কেমন আছো?",
+            isSpeakingCharacter = true
+        )
+        assertEquals(CharacterAction.TALK, talkAct)
+        assertEquals(FacialExpression.SPEAKING, speakExpr)
+
+        val (runAct, _) = StoryboardHelper.inferActionAndExpression(
+            "সে দ্রুত দৌড়ে পালাল",
+            isSpeakingCharacter = false
+        )
+        assertEquals(CharacterAction.RUN, runAct)
+    }
+
+    @Test
+    fun timelineClip_backwardCompatibleSpeechBubbleDeserialization() {
+        val json = Json { ignoreUnknownKeys = true }
+        val legacyClip = """{"id":"clip1","title":"Old Scene","clipType":"SCENE_2D"}"""
+        val decoded = json.decodeFromString<TimelineClip>(legacyClip)
+        assertEquals("", decoded.speechBubbleText)
+        assertEquals("Old Scene", decoded.title)
     }
 }

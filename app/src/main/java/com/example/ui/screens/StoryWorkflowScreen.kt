@@ -62,6 +62,7 @@ import com.example.domain.model.StoryScriptData
 import com.example.domain.model.StoryboardScene
 import com.example.domain.model.StudioLanguage
 import com.example.domain.model.VideoProject
+import com.example.localization.LocalizedStrings
 import com.example.ui.SceneImageUiState
 import com.example.ui.StoryGenUiState
 import com.example.ui.components.HybridStatusBadge
@@ -73,6 +74,7 @@ import com.example.ui.navigation.StudioRoute
 @Composable
 fun StoryWorkflowScreen(
     project: VideoProject,
+    uiLanguage: StudioLanguage = project.language,
     isHybridOnline: Boolean,
     aiImageConsentGranted: Boolean,
     storyUiState: StoryGenUiState,
@@ -80,6 +82,7 @@ fun StoryWorkflowScreen(
     onBack: () -> Unit,
     onGenerateStory: (String, StoryCategory, StudioLanguage, Int, Boolean) -> Unit,
     onBuildFromPastedStory: (String, StoryCategory, StudioLanguage) -> Unit,
+    onOneTap2DCartoon: (String, StoryCategory, StudioLanguage) -> Unit = { _, _, _ -> },
     onUpdateStory: (StoryScriptData) -> Unit,
     onMoveScene: (Int, Int) -> Unit,
     onAddScene: () -> Unit,
@@ -94,6 +97,7 @@ fun StoryWorkflowScreen(
     onNavigate: (StudioRoute) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalizedStrings.get(uiLanguage)
     val ideaText = project.storyData.idea
     var selectedCategory by remember(project.id) { mutableStateOf(project.category) }
     var selectedLanguage by remember(project.id) { mutableStateOf(project.language) }
@@ -113,8 +117,8 @@ fun StoryWorkflowScreen(
     Scaffold(
         topBar = {
             StudioTopBar(
-                title = "Story to Video Pipeline",
-                subtitle = "Copy, Paste, Script & Storyboard",
+                title = strings.storyPipelineTitle,
+                subtitle = strings.storyPipelineSubtitle,
                 onBack = onBack,
                 onExportClick = { onNavigate(StudioRoute.ExportScreen) }
             )
@@ -163,7 +167,7 @@ fun StoryWorkflowScreen(
             // Step 1: Language & 19 Content Categories
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("1. Story Language & Category", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.step1LangCategory, style = MaterialTheme.typography.titleMedium)
                     LanguageSelectorRow(
                         selectedLanguage = selectedLanguage,
                         onSelect = { selectedLanguage = it }
@@ -188,7 +192,7 @@ fun StoryWorkflowScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("2. Write or Paste Story", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.step2WritePaste, style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(
                                 onClick = {
@@ -204,7 +208,7 @@ fun StoryWorkflowScreen(
                             ) {
                                 Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Paste")
+                                Text(strings.pasteLabel)
                             }
                             TextButton(
                                 onClick = {
@@ -233,14 +237,28 @@ fun StoryWorkflowScreen(
                     OutlinedTextField(
                         value = ideaText,
                         onValueChange = { onUpdateStory(project.storyData.copy(idea = it)) },
-                        label = { Text("Paste full story or enter idea (BN/EN/HI)") },
-                        placeholder = { Text("Paste your full story here or type a short idea...") },
+                        label = { Text(strings.instantCartoonPlaceholder) },
+                        placeholder = { Text(strings.instantCartoonHint) },
                         minLines = 4,
                         maxLines = 10,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("story_idea_input")
                     )
+
+                    Button(
+                        onClick = {
+                            onOneTap2DCartoon(ideaText, selectedCategory, selectedLanguage)
+                        },
+                        enabled = ideaText.isNotBlank() && storyUiState !is StoryGenUiState.Loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("one_tap_2d_cartoon_button")
+                    ) {
+                        Icon(Icons.Default.Animation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.oneTap2dCartoonBtn)
+                    }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("AI Scenes: $sceneCount", style = MaterialTheme.typography.labelLarge)
@@ -268,7 +286,7 @@ fun StoryWorkflowScreen(
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHybridOnline) "AI Generate" else "AI Offline")
+                            Text(if (isHybridOnline) strings.aiGenerateBtn else "AI Offline")
                         }
                         OutlinedButton(
                             onClick = {
@@ -281,7 +299,7 @@ fun StoryWorkflowScreen(
                         ) {
                             Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Offline Build")
+                            Text(strings.offlineBuildBtn)
                         }
                     }
 
@@ -296,7 +314,7 @@ fun StoryWorkflowScreen(
                     ) {
                         Icon(Icons.Default.ViewAgenda, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Pasted Story Directly → Scenes")
+                        Text(strings.directScenesBtn)
                     }
 
                     when (storyUiState) {
@@ -422,7 +440,7 @@ fun StoryWorkflowScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "4. Storyboard (${project.storyData.scenes.size} scenes)",
+                                text = "${strings.step4Storyboard} (${project.storyData.scenes.size})",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             OutlinedButton(
@@ -431,7 +449,7 @@ fun StoryWorkflowScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Scene")
+                                Text(strings.addSceneLabel)
                             }
                         }
                         OutlinedButton(
@@ -442,7 +460,7 @@ fun StoryWorkflowScreen(
                         ) {
                             Icon(Icons.Default.Face, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sync Character Outfits & Traits Across Scenes")
+                            Text(strings.syncCastLabel)
                         }
                     }
                 }
@@ -454,6 +472,7 @@ fun StoryWorkflowScreen(
                         totalScenes = project.storyData.scenes.size,
                         isHybridOnline = isHybridOnline,
                         imageGenUiState = imageGenUiState,
+                        uiLanguage = uiLanguage,
                         onUpdateScene = { updatedScene ->
                             val updated = project.storyData.scenes.mapIndexed { i, sc ->
                                 if (i == idx) updatedScene else sc
@@ -499,7 +518,7 @@ fun StoryWorkflowScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("5. Text-to-Video Production", style = MaterialTheme.typography.titleMedium)
+                            Text(strings.step5ProduceVideo, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = "Convert your ordered scenes & consistent cast into an animated 2D movie or photo-motion sequence with synced subtitles.",
                                 style = MaterialTheme.typography.bodyMedium
@@ -519,7 +538,7 @@ fun StoryWorkflowScreen(
                                 ) {
                                     Icon(Icons.Default.Animation, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("2D Animation")
+                                    Text(strings.make2dCartoonBtn)
                                 }
                                 OutlinedButton(
                                     onClick = {

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -280,12 +281,17 @@ fun LiveClipPreviewCanvas(
     subtitles: List<SubtitleCue> = emptyList(),
     clipStartOffsetMs: Long = 0L,
     allClips: List<TimelineClip> = emptyList(),
+    defaultFullSequence: Boolean = false,
+    onSpeakText: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val renderer = remember(context) { StudioCanvasRenderer(context) }
+    val strings = com.example.localization.LocalizedStrings.get(language)
     var isPlaying by remember { mutableStateOf(true) }
-    var previewFullSequence by remember(allClips.size) { mutableStateOf(false) }
+    var previewFullSequence by remember(allClips.size, defaultFullSequence) {
+        mutableStateOf(defaultFullSequence && allClips.size > 1)
+    }
     var progress by remember(clip.id, previewFullSequence) { mutableFloatStateOf(0f) }
 
     val sequenceClips = if (previewFullSequence && allClips.isNotEmpty()) allClips else listOf(clip)
@@ -295,7 +301,7 @@ fun LiveClipPreviewCanvas(
     val totalSequenceMs = remember(sequenceDurations) { sequenceDurations.sum().coerceAtLeast(600L) }
 
     LaunchedEffect(isPlaying, clip.id, previewFullSequence, totalSequenceMs) {
-        val frameMs = 33L
+        val frameMs = 16L
         while (isPlaying) {
             delay(frameMs)
             val delta = frameMs / totalSequenceMs.toFloat()
@@ -308,6 +314,7 @@ fun LiveClipPreviewCanvas(
     var activeLocalProgress = progress
     var activeLocalTimeSec = progress * (totalSequenceMs / 1000f)
     var globalSubtitleTimeMs = clipStartOffsetMs + currentTimeMs
+    var activeClipIndex = 0
 
     if (previewFullSequence && sequenceClips.isNotEmpty()) {
         var acc = 0L
@@ -315,6 +322,7 @@ fun LiveClipPreviewCanvas(
             val dur = sequenceDurations[i]
             if (currentTimeMs <= acc + dur || i == sequenceClips.lastIndex) {
                 activeClip = sequenceClips[i]
+                activeClipIndex = i
                 val localMs = (currentTimeMs - acc).coerceIn(0L, dur)
                 activeLocalProgress = (localMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                 activeLocalTimeSec = localMs / 1000f
@@ -355,6 +363,7 @@ fun LiveClipPreviewCanvas(
 
     val ratio = aspectRatio.widthRatio.toFloat() / aspectRatio.heightRatio.toFloat()
     val activeSub = subtitles.firstOrNull { globalSubtitleTimeMs in it.startMs..it.endMs }
+    val speakable = activeClip.speechBubbleText.ifBlank { activeSub?.text.orEmpty() }
 
     Column(modifier = modifier) {
         if (allClips.size > 1) {
@@ -366,15 +375,22 @@ fun LiveClipPreviewCanvas(
                 FilterChip(
                     selected = !previewFullSequence,
                     onClick = { previewFullSequence = false },
-                    label = { Text("Active Clip") },
+                    label = { Text(strings.activeClipLabel) },
                     modifier = Modifier.testTag("preview_active_clip_chip")
                 )
                 FilterChip(
                     selected = previewFullSequence,
                     onClick = { previewFullSequence = true },
-                    label = { Text("Full Sequence (${allClips.size})") },
+                    label = { Text("${strings.fullSequenceLabel} (${allClips.size})") },
                     modifier = Modifier.testTag("preview_full_sequence_chip")
                 )
+                if (previewFullSequence) {
+                    Text(
+                        text = "${activeClipIndex + 1}/${sequenceClips.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
 
@@ -431,7 +447,19 @@ fun LiveClipPreviewCanvas(
                 },
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            if (onSpeakText != null && speakable.isNotBlank()) {
+                IconButton(
+                    onClick = { onSpeakText(speakable) },
+                    modifier = Modifier.testTag("preview_speak_button")
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Default.RecordVoiceOver,
+                        contentDescription = strings.speakPreviewLabel,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = String.format("%.1fs / %.1fs", currentTimeMs / 1000f, totalSequenceMs / 1000f),
                 style = MaterialTheme.typography.labelSmall,

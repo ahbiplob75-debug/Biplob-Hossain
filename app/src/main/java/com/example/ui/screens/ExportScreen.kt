@@ -53,8 +53,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.example.domain.model.AspectRatioOption
 import com.example.domain.model.ResolutionOption
+import com.example.domain.model.StudioLanguage
 import com.example.domain.model.VideoProject
 import com.example.engine.ExportCapabilities
+import com.example.localization.LocalizedStrings
 import com.example.ui.ExportUiState
 import com.example.ui.components.StudioTopBar
 import java.io.File
@@ -64,6 +66,7 @@ fun ExportScreen(
     project: VideoProject,
     capabilities: ExportCapabilities,
     exportUiState: ExportUiState,
+    uiLanguage: StudioLanguage = project.language,
     onBack: () -> Unit,
     onUpdateExportConfig: (AspectRatioOption, ResolutionOption) -> Unit,
     onStartExport: (Boolean) -> Unit,
@@ -71,6 +74,7 @@ fun ExportScreen(
     onBuildShareIntent: (String) -> Intent?
 ) {
     val context = LocalContext.current
+    val strings = LocalizedStrings.get(uiLanguage)
     var saveToGallery by remember { mutableStateOf(true) }
     var pendingDownloadPath by remember { mutableStateOf<String?>(null) }
 
@@ -86,8 +90,8 @@ fun ExportScreen(
     Scaffold(
         topBar = {
             StudioTopBar(
-                title = "Export Video (MP4)",
-                subtitle = "100% Offline Local Rendering",
+                title = strings.exportScreenTitle,
+                subtitle = strings.exportScreenSubtitle,
                 onBack = onBack
             )
         }
@@ -144,7 +148,11 @@ fun ExportScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Save copy to Device Movies / Gallery", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = strings.saveToGalleryLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(checked = saveToGallery, onCheckedChange = { saveToGallery = it })
                         }
 
@@ -157,7 +165,7 @@ fun ExportScreen(
                         ) {
                             Icon(Icons.Default.MovieCreation, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (exportUiState is ExportUiState.Exporting) "Rendering MP4..." else "Render & Export MP4")
+                            Text(if (exportUiState is ExportUiState.Exporting) strings.renderingMp4Btn else strings.renderExportMp4Btn)
                         }
                     }
                 }
@@ -184,7 +192,7 @@ fun ExportScreen(
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Text("MP4 Export Complete!", style = MaterialTheme.typography.titleMedium)
+                                    Text(strings.exportCompleteTitle, style = MaterialTheme.typography.titleMedium)
                                 }
                                 Text(
                                     text = "Size: ${outcome.fileSizeBytes / 1024} KB" +
@@ -208,12 +216,12 @@ fun ExportScreen(
                                     ) {
                                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Download MP4")
+                                        Text(strings.downloadMp4Btn)
                                     }
                                     OutlinedButton(
                                         onClick = {
                                             onBuildShareIntent(outcome.filePath)?.let { intent ->
-                                                context.startActivity(Intent.createChooser(intent, "Share to YouTube, Facebook, TikTok"))
+                                                context.startActivity(Intent.createChooser(intent, "Share to YouTube, Facebook, WhatsApp"))
                                             }
                                         },
                                         modifier = Modifier
@@ -222,7 +230,7 @@ fun ExportScreen(
                                     ) {
                                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Share")
+                                        Text(strings.shareVideoBtn)
                                     }
                                 }
                             }
