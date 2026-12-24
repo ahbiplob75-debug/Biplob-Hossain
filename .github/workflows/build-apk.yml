@@ -17,14 +17,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -44,21 +46,21 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Rename APK for direct download
-        run: cp app/build/outputs/apk/debug/app-debug.apk CreativeAIStudio.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk TaskManager.apk
 
       - name: Upload APK artifact backup
         uses: actions/upload-artifact@v4
         with:
-          name: CreativeAIStudio-APK
-          path: CreativeAIStudio.apk
+          name: TaskManager-APK
+          path: TaskManager.apk
           if-no-files-found: error
 
       - name: Publish Direct Ready-to-Install APK Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "apk-build-${{ github.run_number }}" CreativeAIStudio.apk \
+          gh release create "task-manager-apk-${{ github.run_number }}" TaskManager.apk \
             --latest \
             --target "${{ github.sha }}" \
-            --title "Creative AI Studio APK (#${{ github.run_number }})" \
-            --notes "Direct APK file (no zip). Tap CreativeAIStudio.apk below to download and install on Android."
+            --title "আজকের টাস্ক APK (#${{ github.run_number }})" \
+            --notes "Direct APK file (no zip). Tap TaskManager.apk below to download and install on Android."
